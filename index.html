@@ -423,14 +423,21 @@ window.addEventListener("load", function () {
       (harRedanValda
         ? '<button id="fortsattNorra" type="button">Fortsätt utan ändring</button>' +
           '<button id="andraNorra" type="button" style="margin-top:10px">Ändra mina möten</button>'
-        : '<button id="checkaInNorra" type="button">Checka in</button>');
+        : '<button id="checkaInNorra" type="button">Checka in</button>') +
+      '<img class="logo" src="hillsong-sweden-logo.png" alt="Hillsong Sweden">';
 
     const lista = document.getElementById("norraMoten");
 
     moten.forEach(function (mote) {
       const etikett = document.createElement("label");
-      etikett.style.display = "block";
-      etikett.style.margin = "12px 0";
+      etikett.style.display = "flex";
+      etikett.style.gap = "10px";
+      etikett.style.alignItems = "center";
+      etikett.style.padding = "12px";
+      etikett.style.margin = "9px 0";
+      etikett.style.border = "1px solid #d1d5db";
+      etikett.style.borderRadius = "10px";
+      etikett.style.background = "#fff";
 
       const ruta = document.createElement("input");
       ruta.type = "checkbox";
