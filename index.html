@@ -247,6 +247,72 @@
   setTimeout(kontrolleraStatus, 400);
 }
 
+      function hamtaNorraMoten(done) {
+        const callback = "norraRegistrering_" + Date.now();
+        window[callback] = function (svar) {
+          delete window[callback];
+          const gammal = document.getElementById(callback);
+          if (gammal) gammal.remove();
+          done(Array.isArray(svar) ? svar : []);
+        };
+
+        const script = document.createElement("script");
+        script.id = callback;
+        script.src = BACKEND_URL +
+          "?api=aktivaMoten&nfc=" + encodeURIComponent(NFC_TOKEN) +
+          "&callback=" + encodeURIComponent(callback) +
+          "&_=" + Date.now();
+        script.onerror = function () {
+          delete window[callback];
+          script.remove();
+          done([]);
+        };
+        document.body.appendChild(script);
+      }
+
+      function visaNorraMoteval(moten, klart) {
+        const app = document.getElementById("app");
+        app.innerHTML =
+          "<h1>Välj möte</h1>" +
+          "<p>Markera det eller de möten du vill checka in på.</p>" +
+          '<div id="registreringsMoten"></div>' +
+          '<button id="registreringsKnapp" type="button">Fortsätt</button>';
+
+        const lista = document.getElementById("registreringsMoten");
+        moten.forEach(function (mote) {
+          const etikett = document.createElement("label");
+          etikett.style.display = "flex";
+          etikett.style.gap = "10px";
+          etikett.style.alignItems = "center";
+          etikett.style.padding = "12px";
+          etikett.style.margin = "9px 0";
+          etikett.style.border = "1px solid #d1d5db";
+          etikett.style.borderRadius = "10px";
+          etikett.style.background = "#fff";
+
+          const ruta = document.createElement("input");
+          ruta.type = "checkbox";
+          ruta.value = mote.id;
+          ruta.className = "registrerings-mote";
+          etikett.appendChild(ruta);
+          etikett.appendChild(document.createTextNode(
+            " " + mote.namn + " (" + mote.tid + ")"
+          ));
+          lista.appendChild(etikett);
+        });
+
+        document.getElementById("registreringsKnapp").onclick = function () {
+          const valda = Array.from(
+            document.querySelectorAll(".registrerings-mote:checked")
+          ).map(function (ruta) { return ruta.value; });
+          if (!valda.length) {
+            alert("Välj minst ett möte.");
+            return;
+          }
+          klart(valda);
+        };
+      }
+
       function visaFormular() {
         document.getElementById("app").innerHTML =
           '<h1>Hillsong Norra</h1>' +
@@ -272,11 +338,38 @@
         const namn = prompt("Skriv exakt det namn som användes vid den tidigare registreringen:");
         if (!namn || !namn.trim()) return;
         const profil = { namn: namn.trim(), enhetsId: skapaEnhetsId() };
-        document.getElementById("app").innerHTML = '<h1>Återställer din registrering…</h1><p>Vänta ett ögonblick.</p>';
-        skickaIbakgrunden({ atgard: "migrera", namn: profil.namn, enhetsId: profil.enhetsId, nfcToken: NFC_TOKEN });
-        sparaProfil(profil);
-        markeraIncheckadIdag(profil);
-        setTimeout(function() { visaLyckad(profil.namn); }, 500);
+        document.getElementById("app").innerHTML = '<h1>Hämtar möten…</h1><p>Vänta ett ögonblick.</p>';
+        hamtaNorraMoten(function (moten) {
+          if (!moten.length) {
+            document.getElementById("app").innerHTML =
+              "<h1>Incheckning stängd</h1><p>Det finns inget öppet möte just nu.</p>";
+            return;
+          }
+          visaNorraMoteval(moten, function (valda) {
+            document.getElementById("app").innerHTML =
+              '<h1>Återställer din registrering…</h1><p>Vänta ett ögonblick.</p>';
+            skickaMedKvittens(
+              {
+                atgard: "migrera",
+                namn: profil.namn,
+                enhetsId: profil.enhetsId,
+                moteIds: JSON.stringify(valda),
+                nfcToken: NFC_TOKEN
+              },
+              function () {
+                sparaProfil(profil);
+                sparaLokaltValdaMoten(profil, valda);
+                markeraIncheckadIdag(profil);
+                visaLyckad(profil.namn);
+              },
+              function (fel) {
+                document.getElementById("app").innerHTML =
+                  "<h1>Registreringen kunde inte återställas</h1><p>" +
+                  String(fel) + "</p>";
+              }
+            );
+          });
+        });
       }
 
       function visaLyckad(namn) {
@@ -332,35 +425,53 @@
         knapp.disabled = true;
         knapp.textContent = "Registrerar…";
         const profil = { namn: namn, enhetsId: skapaEnhetsId() };
+        document.getElementById("app").innerHTML =
+          "<h1>Hämtar möten…</h1><p>Vänta ett ögonblick.</p>";
 
-skickaMedKvittens(
-  {
-    atgard: "registrera",
-    namn: namn,
-    kontakt: kontakt,
-    enhetsId: profil.enhetsId,
-    nfcToken: NFC_TOKEN,
-    gdprBekraftad: "1",
-    webbplats: webbplats,
-    starttid: String(formularStarttid)
-  },
-  function () {
-    try {
-      sparaProfil(profil);
-      markeraIncheckadIdag(profil);
-      visaLyckad(namn);
-    } catch (fel) {
-      alert("Mobilen kunde inte spara profilen.");
-    }
-  },
-  function (fel) {
-    knapp.disabled = false;
-    knapp.textContent = "Checka in";
-    alert(fel);
-  }
-);
-}
- 
+        hamtaNorraMoten(function (moten) {
+          if (!moten.length) {
+            document.getElementById("app").innerHTML =
+              "<h1>Incheckning stängd</h1><p>Det finns inget öppet möte just nu.</p>";
+            return;
+          }
+
+          visaNorraMoteval(moten, function (valda) {
+            document.getElementById("app").innerHTML =
+              "<h1>Registrerar…</h1><p>Vänta ett ögonblick.</p>";
+
+            skickaMedKvittens(
+              {
+                atgard: "registrera",
+                namn: namn,
+                kontakt: kontakt,
+                enhetsId: profil.enhetsId,
+                moteIds: JSON.stringify(valda),
+                nfcToken: NFC_TOKEN,
+                gdprBekraftad: "1",
+                webbplats: webbplats,
+                starttid: String(formularStarttid)
+              },
+              function () {
+                try {
+                  sparaProfil(profil);
+                  sparaLokaltValdaMoten(profil, valda);
+                  markeraIncheckadIdag(profil);
+                  visaLyckad(namn);
+                } catch (fel) {
+                  document.getElementById("app").innerHTML =
+                    "<h1>Mobilen kunde inte spara profilen.</h1>";
+                }
+              },
+              function (fel) {
+                document.getElementById("app").innerHTML =
+                  "<h1>Incheckningen kunde inte sparas</h1><p>" +
+                  String(fel) + "</p>";
+              }
+            );
+          });
+        });
+      }
+
 window.addEventListener("load", function () {
   const parametrar = new URLSearchParams(window.location.search);
 
